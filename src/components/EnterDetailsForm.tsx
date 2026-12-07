@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { Service } from '../types';
 import { BACKDROP_OPTIONS } from '../data/studioData';
 import { formatIDR, formatDateIndo, calculateServicePrice } from '../utils/storage';
@@ -40,22 +40,49 @@ export const EnterDetailsForm: React.FC<EnterDetailsFormProps> = ({
   const [customerName, setCustomerName] = useState<string>('');
   const [customerEmail, setCustomerEmail] = useState<string>('');
   const [customerWhatsapp, setCustomerWhatsapp] = useState<string>('');
-  const [peopleCount, setPeopleCount] = useState<number>(service.maxPeople || 2);
+  const [peopleCountInput, setPeopleCountInput] = useState<string>('');
   const [selectedBackdrop, setSelectedBackdrop] = useState<string>(
     availableBackdrops[0]?.name || ''
   );
+
+  // Ensure Jumlah Orang always starts completely empty whenever service/schedule changes
+  useEffect(() => {
+    setPeopleCountInput('');
+  }, [service.id, selectedDate, selectedTimeSlot]);
 
   // Errors
   const [errorMsg, setErrorMsg] = useState<string>('');
 
   // Dynamic price calculation based on admin personPricing configuration
-  const totalPrice = calculateServicePrice(service, peopleCount);
-  const hasExactTier = service.personPricing && service.personPricing[peopleCount] !== undefined;
+  const parsedPeopleCount = peopleCountInput.trim() === '' ? NaN : parseInt(peopleCountInput, 10);
+  const hasValidPeopleCount = !isNaN(parsedPeopleCount) && parsedPeopleCount >= 1;
+  const totalPrice = hasValidPeopleCount ? calculateServicePrice(service, parsedPeopleCount) : 0;
+  const hasExactTier =
+    hasValidPeopleCount &&
+    service.personPricing &&
+    service.personPricing[parsedPeopleCount] !== undefined;
   const extraPersonRate = service.extraPersonPrice || 30000;
-  const extraPeopleCount = Math.max(0, peopleCount - service.maxPeople);
+  const extraPeopleCount = hasValidPeopleCount
+    ? Math.max(0, parsedPeopleCount - service.maxPeople)
+    : 0;
   const extraPeoplePrice = extraPeopleCount * extraPersonRate;
   const basePrice = service.price;
   const paymentNote = "Pembayaran dapat dilakukan saat di studio";
+
+  const handlePeopleCountChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    // Allow clearing the input completely, and accept digits only
+    const digitsOnly = e.target.value.replace(/[^0-9]/g, '');
+    if (digitsOnly === '') {
+      setPeopleCountInput('');
+      return;
+    }
+    const num = parseInt(digitsOnly, 10);
+    if (num > 20) {
+      setPeopleCountInput('20');
+      return;
+    }
+    setPeopleCountInput(String(num));
+  };
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -73,8 +100,8 @@ export const EnterDetailsForm: React.FC<EnterDetailsFormProps> = ({
       setErrorMsg('Nomor WhatsApp aktif wajib diisi.');
       return;
     }
-    if (peopleCount < 1) {
-      setErrorMsg('Jumlah orang minimal 1.');
+    if (!hasValidPeopleCount || parsedPeopleCount < 1) {
+      setErrorMsg('Silakan isi jumlah orang terlebih dahulu (minimal 1 orang).');
       return;
     }
     if (!selectedBackdrop) {
@@ -89,7 +116,7 @@ export const EnterDetailsForm: React.FC<EnterDetailsFormProps> = ({
 
     onConfirmBooking({
       backdrop: selectedBackdrop,
-      peopleCount,
+      peopleCount: parsedPeopleCount,
       totalPrice,
       paymentNote,
       customer: {
@@ -188,13 +215,16 @@ export const EnterDetailsForm: React.FC<EnterDetailsFormProps> = ({
             </span>
           </div>
           <input
-            type="number"
-            min={1}
-            max={20}
+            type="text"
+            inputMode="numeric"
+            pattern="[0-9]*"
+            name="studio_people_count"
+            autoComplete="off"
             required
-            value={peopleCount}
-            onChange={(e) => setPeopleCount(Math.max(1, Number(e.target.value) || 1))}
-            className="w-full px-4 py-3 text-sm rounded-xl border border-neutral-300 focus:outline-none focus:ring-2 focus:ring-blue-600 focus:border-transparent font-bold tabular-nums min-h-[48px]"
+            value={peopleCountInput}
+            onChange={handlePeopleCountChange}
+            placeholder="Masukkan jumlah orang"
+            className="w-full px-4 py-3 text-sm rounded-xl border border-neutral-300 focus:outline-none focus:ring-2 focus:ring-blue-600 focus:border-transparent tabular-nums min-h-[48px]"
           />
           {extraPeopleCount > 0 && (
             <p className="text-xs text-blue-600 font-medium mt-1">
@@ -243,47 +273,29 @@ export const EnterDetailsForm: React.FC<EnterDetailsFormProps> = ({
           </div>
         </div>
 
-        {/* Dynamic Cost Breakdown & Payment Note (NO ADDONS, CLEAR PAYMENT NOTE) */}
-        <div className="bg-neutral-950 text-white p-4 sm:p-5 rounded-2xl border border-neutral-800 space-y-3">
-          <div className="text-[11px] font-mono uppercase tracking-wider text-neutral-400 border-b border-neutral-800 pb-2 flex justify-between">
-            <span>Rincian Biaya Sesi</span>
-            <span>{service.name}</span>
+        {/* Cost Breakdown & Payment Note (Normal text size) */}
+        <div className="pt-2 border-t border-neutral-200 space-y-1 text-sm text-neutral-700">
+          {!hasExactTier && extraPeoplePrice > 0 && (
+            <div className="flex justify-between text-xs text-neutral-500">
+              <span>
+                Paket Dasar ({service.maxPeople} orang: {formatIDR(basePrice)}) + {extraPeopleCount} orang tambahan
+              </span>
+              <span className="tabular-nums">+{formatIDR(extraPeoplePrice)}</span>
+            </div>
+          )}
+
+          <div className="flex justify-between items-center text-sm text-neutral-800">
+            <span>
+              Total Biaya{hasValidPeopleCount ? ` (${parsedPeopleCount} Orang)` : ''}:
+            </span>
+            <span className="font-semibold text-neutral-900 tabular-nums">
+              {hasValidPeopleCount ? formatIDR(totalPrice) : '-'}
+            </span>
           </div>
 
-          <div className="space-y-1.5 text-xs text-neutral-300">
-            {hasExactTier ? (
-              <div className="flex justify-between">
-                <span>Tarif Paket ({peopleCount} Orang)</span>
-                <span className="font-mono text-white tabular-nums">{formatIDR(totalPrice)}</span>
-              </div>
-            ) : (
-              <>
-                <div className="flex justify-between">
-                  <span>Paket Dasar ({service.maxPeople} Orang)</span>
-                  <span className="font-mono text-white tabular-nums">{formatIDR(basePrice)}</span>
-                </div>
-
-                {extraPeoplePrice > 0 && (
-                  <div className="flex justify-between text-blue-300">
-                    <span>Tambahan {extraPeopleCount} Orang</span>
-                    <span className="font-mono tabular-nums">+{formatIDR(extraPeoplePrice)}</span>
-                  </div>
-                )}
-              </>
-            )}
-
-            <div className="pt-2 border-t border-neutral-800 flex justify-between items-baseline text-sm font-bold text-white">
-              <span className="text-base font-display">Total Biaya ({peopleCount} Orang):</span>
-              <span className="text-xl font-display font-extrabold text-white tabular-nums">
-                {formatIDR(totalPrice)}
-              </span>
-            </div>
-
-            {/* User Requested: pembayaran dapat ditulis : pembayaran dapat dilakukan saat distudio */}
-            <div className="pt-2 border-t border-neutral-800 flex items-center gap-2 text-emerald-400 text-xs font-semibold">
-              <CreditCard className="w-4 h-4 shrink-0" />
-              <span>Pembayaran dapat dilakukan saat di studio</span>
-            </div>
+          <div className="flex items-center gap-1.5 text-xs text-neutral-500">
+            <CreditCard className="w-3.5 h-3.5 text-neutral-400 shrink-0" />
+            <span>Pembayaran dapat dilakukan saat di studio</span>
           </div>
         </div>
 

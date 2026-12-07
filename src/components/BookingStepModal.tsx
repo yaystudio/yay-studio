@@ -172,6 +172,7 @@ export const BookingStepModal: React.FC<BookingStepModalProps> = ({
           {/* STEP 2: ENTER DETAILS FORM */}
           {currentStep === 2 && (
             <EnterDetailsForm
+              key={`${service.id}-${selectedDate}-${selectedTimeSlot}`}
               service={service}
               selectedDate={selectedDate}
               selectedTimeSlot={selectedTimeSlot}
